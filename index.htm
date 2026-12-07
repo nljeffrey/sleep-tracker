@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Sleep Tracker</title>
+<style>
+  :root{
+    --bg:#f6f7fb; --card:#ffffff; --text:#1f2430; --muted:#7a8291; --line:#e6e9f0;
+    --night:#3b6fd8; --nap:#e05555; --start:#2fa86b; --stop:#e05555; --ghost:#eef1f7;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    font-family:Verdana, Geneva, sans-serif;
+    background:var(--bg); color:var(--text);
+    display:flex; flex-direction:column; height:100vh; height:100dvh;
+    padding-top:env(safe-area-inset-top);
+    padding-left:env(safe-area-inset-left);
+    padding-right:env(safe-area-inset-right);
+    -webkit-text-size-adjust:100%;
+  }
+  header{padding:24px 24px 8px}
+  h1{font-size:22px;margin:0}
+  h2{font-size:16px;margin:0 0 14px}
+  h3{font-size:14px;margin:20px 0 8px}
+  main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:8px 20px 24px}
+  .view{display:none}
+  .view.active{display:block}
+  .card{background:var(--card);border-radius:22px;padding:22px;margin-bottom:20px;box-shadow:0 2px 12px rgba(0,0,0,.04)}
+  .muted{color:var(--muted);font-size:13px}
+  .controls{display:flex;gap:12px}
+  .btn{flex:1;padding:18px;border:0;border-radius:18px;font-family:inherit;font-size:17px;font-weight:bold;color:#fff;cursor:pointer;text-align:center}
+  .btn:disabled{opacity:.35}
+  .start{background:var(--start)}
+  .stop{background:var(--stop)}
+  .ghost{background:var(--ghost);color:var(--text)}
+  .file{display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
+  .file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+  .napLabel{display:flex;align-items:center;gap:10px;margin:18px 0 4px;font-size:15px}
+  .napLabel input{width:22px;height:22px}
+  .timer{font-size:46px;text-align:center;font-variant-numeric:tabular-nums;margin:14px 0 4px;letter-spacing:1px}
+  .list{max-height:52vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  .item{display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+  .info{flex:1;min-width:0}
+  .date{font-size:15px}
+  .time{font-size:13px;color:var(--muted);margin-top:4px}
+  .side{text-align:right}
+  .dur{font-size:13px;margin-top:6px}
+  .tag{display:inline-block;font-size:11px;padding:3px 8px;border-radius:10px;color:#fff}
+  .tag.night{background:var(--night)}
+  .tag.nap{background:var(--nap)}
+  .small{padding:8px 12px;font-family:inherit;font-size:13px;border:0;border-radius:12px;background:var(--ghost);margin-top:8px;cursor:pointer}
+  .row{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .row>span:first-child{flex:1}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;margin-bottom:12px}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:middle}
+  .weekPick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+  select,input{font-family:inherit;font-size:16px;padding:10px;border-radius:12px;border:1px solid var(--line);background:#fff;max-width:100%}
+  select{width:100%}
+  canvas{width:100%;display:block;margin-bottom:8px}
+  .sumTitle{font-size:14px;margin:20px 0 6px}
+  nav{display:flex;background:var(--card);border-top:1px solid var(--line);padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
+  nav button{flex:1;padding:12px;border:0;background:none;font-family:inherit;font-size:15px;color:var(--muted);border-radius:12px;cursor:pointer}
+  nav button.active{color:var(--text);background:var(--ghost);font-weight:bold}
+  dialog{border:0;border-radius:22px;width:min(92vw,400px);padding:24px;font-family:inherit;color:var(--text)}
+  dialog::backdrop{background:rgba(0,0,0,.25)}
+  dialog label{display:block;font-size:14px;margin-bottom:14px}
+  dialog input[type=datetime-local]{display:block;width:100%;margin-top:6px}
+  dialog .nap{display:flex;align-items:center;gap:10px}
+  dialog .nap input{width:22px;height:22px}
+  dialog .controls{margin-top:20px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+
+<header><h1>Sleep Tracker</h1></header>
+
+<main>
+  <!-- TRACK VIEW -->
+  <section id="trackView" class="view active">
+    <div class="card">
+      <div class="controls">
+        <button id="startBtn" class="btn start">Start</button>
+        <button id="stopBtn" class="btn stop" disabled>Stop</button>
+      </div>
+      <label class="napLabel"><input type="checkbox" id="napToggle"> Nap</label>
+      <div id="timer" class="timer">00:00:00</div>
+    </div>
+
+    <div class="card">
+      <h2>Week comparison</h2>
+      <div class="weekPick">
+        <select id="week1" aria-label="First week"></select>
+        <select id="week2" aria-label="Second week"></select>
+      </div>
+      <div class="legend">
+        <span><span class="dot" style="background:var(--night)"></span>Night</span>
+        <span><span class="dot" style="background:var(--nap)"></span>Nap</span>
+        <span class="muted" id="legendWeeks"></span>
+      </div>
+      <canvas id="chart" height="260"></canvas>
+      <div id="sum1"></div>
+      <div id="sum2"></div>
+    </div>
+
+    <div class="card">
+      <h2>Registrations</h2>
+      <button id="addBtn" class="btn start" style="width:100%;margin-bottom:14px">+ Add</button>
+      <div id="list" class="list"></div>
+    </div>
+
+    <div class="card">
+      <h2>Data</h2>
+      <div class="controls">
+        <button id="exportBtn" class="btn ghost">Export JSON</button>
+        <label class="btn ghost file">Import JSON<input type="file" id="importFile" accept="application/json,.json"></label>
+      </div>
+    </div>
+  </section>
+
+  <!-- ANALYSIS VIEW -->
+  <section id="analysisView" class="view">
+    <div class="card" id="advice"></div>
+  </section>
+</main>
+
+<nav>
+  <button data-view="trackView" class="active">Track</button>
+  <button data-view="analysisView">Analysis</button>
+</nav>
+
+<dialog id="editDlg">
+  <h2 id="dlgTitle">Edit registration</h2>
+  <label>Start
+    <input type="datetime-local" id="eStart">
+  </label>
+  <label>End
+    <input type="datetime-local" id="eEnd">
+  </label>
+  <label class="nap"><input type="checkbox" id="eNap"> Nap</label>
+  <div class="controls">
+    <button id="eSave" class="btn start">Save</button>
+    <button id="eCancel" class="btn ghost">Cancel</button>
+  </div>
+  <div class="controls">
+    <button id="eDelete" class="btn stop">Delete</button>
+  </div>
+</dialog>
+
+<script>
+/* ---------- constants & storage ---------- */
+const $ = id => document.getElementById(id);
+const MIN = 60000, HOUR = 3600000, DAY = 86400000;
+const KEY_S = 'sleepTracker.sessions';
+const KEY_C = 'sleepTracker.current';
+const NAMES = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const SLOT = 30; // minutes, precision for best start time
+
+let sessions = loadSessions();   // [{id, start, end, nap}]
+let current  = loadCurrent();    // {start, nap} or null
+let editingId = null;
+
+function loadSessions(){
+  try{ const a = JSON.parse(localStorage.getItem(KEY_S) || '[]'); return Array.isArray(a) ? a : []; }
+  catch(e){ return []; }
+}
+function loadCurrent(){
+  try{ return JSON.parse(localStorage.getItem(KEY_C) || 'null'); }
+  catch(e){ return null; }
+}
+function saveSessions(){ localStorage.setItem(KEY_S, JSON.stringify(sessions)); }
+function saveCurrent(){
+  if(current) localStorage.setItem(KEY_C, JSON.stringify(current));
+  else localStorage.removeItem(KEY_C);
+}
+
+/* ---------- helpers ---------- */
+const pad = n => String(n).padStart(2,'0');
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
+function fmtHM(mins){ return `${Math.floor(mins/60)} h ${pad(mins%60)} min`; }
+function fmtDur(ms){ return fmtHM(Math.round(ms/MIN)); }
+function fmtClock(ms){
+  const s = Math.floor(ms/1000);
+  return `${pad(Math.floor(s/3600))}:${pad(Math.floor(s%3600/60))}:${pad(s%60)}`;
+}
+function fmtTime(ms){ const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+function fmtMinOfDay(m){ if(m==null) return '–'; return `${pad(Math.floor(m/60))}:${pad(Math.round(m%60))}`; }
+function fmtSlot(startMin){
+  const end = startMin + SLOT - 1;
+  return `${pad(Math.floor(startMin/60))}:${pad(startMin%60)} – ${pad(Math.floor(end/60))}:${pad(end%60)}`;
+}
+function fmtDate(ms){ return new Date(ms).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}); }
+function dayKeyOf(ms){ const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; }
+function midnight(ms){ const d = new Date(ms); d.setHours(0,0,0,0); return d.getTime(); }
+function addDays(ms,n){ const d = new Date(ms); d.setDate(d.getDate()+n); return d.getTime(); }
+function mondayOf(ms){ return addDays(midnight(ms), -((new Date(ms).getDay()+6)%7)); }
+function minutesOfDay(ms){ const d = new Date(ms); return d.getHours()*60 + d.getMinutes(); }
+function toInput(ms){
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function median(arr){
+  if(!arr.length) return null;
+  const a = [...arr].sort((x,y)=>x-y), m = Math.floor(a.length/2);
+  return a.length % 2 ? a[m] : (a[m-1]+a[m])/2;
+}
+function isoWeek(mondayMs){
+  const year = new Date(addDays(mondayMs,3)).getFullYear();
+  const week1Monday = mondayOf(new Date(year,0,4).getTime());
+  return { week: 1 + Math.round((mondayMs - week1Monday)/(7*DAY)), year };
+}
+
+/* ---------- tracking ---------- */
+function startSleep(){
+  if(current) return;
+  current = { start: Date.now(), nap: $('napToggle').checked };
+  saveCurrent();
+  render();
+}
+function stopSleep(){
+  if(!current) return;
+  sessions.push({ id: uid(), start: current.start, end: Date.now(), nap: !!current.nap });
+  sessions.sort((a,b)=>a.start-b.start);
+  saveSessions();
+  current = null;
+  saveCurrent();
+  render();
+}
+
+function tick(){
+  $('timer').textContent = current ? fmtClock(Date.now() - current.start) : '00:00:00';
+}
+
+function renderList(){
+  const list = $('list');
+  if(!sessions.length){ list.innerHTML = '<p class="muted">No sleep registered yet.</p>'; return; }
+  list.innerHTML = [...sessions].reverse().map(s => `
+    <div class="item">
+      <div class="info">
+        <div class="date">${fmtDate(s.start)}</div>
+        <div class="time">${fmtTime(s.start)} – ${s.end ? fmtTime(s.end) : '…'}</div>
+      </div>
+      <div class="side">
+        <span class="tag ${s.nap ? 'nap' : 'night'}">${s.nap ? 'Nap' : 'Night'}</span>
+        <div class="dur">${s.end ? fmtDur(s.end - s.start) : ''}</div>
+        <button class="small" data-id="${s.id}">Edit</button>
+      </div>
+    </div>`).join('');
+}
+
+function render(){
+  $('startBtn').disabled = !!current;
+  $('stopBtn').disabled = !current;
+  if(current) $('napToggle').checked = !!current.nap;
+  tick();
+  renderList();
+  refreshWeekSelects();
+  renderChart();
+  renderSummaries();
+}
+
+/* ---------- editing & adding ---------- */
+function openEdit(id){
+  const s = sessions.find(x => x.id === id);
+  if(!s) return;
+  editingId = id;
+  $('dlgTitle').textContent = 'Edit registration';
+  $('eStart').value = toInput(s.start);
+  $('eEnd').value = s.end ? toInput(s.end) : '';
+  $('eNap').checked = !!s.nap;
+  $('eDelete').hidden = false;
+  $('editDlg').showModal();
+}
+
+function openAdd(){
+  editingId = null;
+  const now = Date.now();
+  $('dlgTitle').textContent = 'Add registration';
+  $('eStart').value = toInput(now - HOUR);
+  $('eEnd').value = toInput(now);
+  $('eNap').checked = false;
+  $('eDelete').hidden = true;
+  $('editDlg').showModal();
+}
+$('addBtn').onclick = openAdd;
+
+$('eSave').onclick = () => {
+  const start = new Date($('eStart').value).getTime();
+  const end = new Date($('eEnd').value).getTime();
+  if(!Number.isFinite(start) || !Number.isFinite(end) || end <= start){
+    alert('End time must be after start time.');
+    return;
+  }
+  const nap = $('eNap').checked;
+
+  if(editingId === null){
+    sessions.push({ id: uid(), start, end, nap });
+  } else {
+    const s = sessions.find(x => x.id === editingId);
+    if(!s) return;
+    s.start = start; s.end = end; s.nap = nap;
+  }
+  sessions.sort((a,b)=>a.start-b.start);
+  saveSessions();
+  $('editDlg').close();
+  render();
+};
+$('eDelete').onclick = () => {
+  if(!confirm('Delete this registration?')) return;
+  sessions = sessions.filter(x => x.id !== editingId);
+  saveSessions();
+  $('editDlg').close();
+  render();
+};
+$('eCancel').onclick = () => $('editDlg').close();
+$('list').onclick = e => { const id = e.target.dataset.id; if(id) openEdit(id); };
+
+/* ---------- import / export ---------- */
+function exportJson(){
+  const data = { app:'sleep-tracker', version:1, exported:new Date().toISOString(), sessions };
+  const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `sleep-${dayKeyOf(Date.now())}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+$('exportBtn').onclick = exportJson;
+
+$('importFile').onchange = async e => {
+  const file = e.target.files[0];
+  if(!file) return;
+  try{
+    const data = JSON.parse(await file.text());
+    const arr = Array.isArray(data) ? data : data.sessions;
+    if(!Array.isArray(arr)) throw new Error('no sessions found');
+    const clean = arr
+      .filter(s => Number.isFinite(s.start) && Number.isFinite(s.end) && s.end > s.start)
+      .map(s => ({ id: s.id || uid(), start: s.start, end: s.end, nap: !!s.nap }))
+      .sort((a,b)=>a.start-b.start);
+    if(!confirm(`Import ${clean.length} registrations? This REPLACES all current data.`)) return;
+    sessions = clean;
+    saveSessions();
+    render();
+  }catch(err){
+    alert('Import failed: ' + err.message);
+  }
+  e.target.value = '';
+};
+
+/* ---------- day & week data ---------- */
+function buildDays(){
+  const map = new Map();
+  for(const s of sessions){
+    if(!s.end) continue;
+    const key = dayKeyOf(s.start);
+    if(!map.has(key)) map.set(key, { key, ms: midnight(s.start), total:0, nap:0, night:0, nightStarts:[], nightEnds:[] });
+    const d = map.get(key), dur = s.end - s.start;
+    d.total += dur;
+    if(s.nap) d.nap += dur;
+    else {
+      d.night += dur;
+      d.nightStarts.push(minutesOfDay(s.start));
+      d.nightEnds.push(minutesOfDay(s.end));
+    }
+  }
+  return [...map.values()].sort((a,b)=>a.ms-b.ms);
+}
+
+function weekAvgHtml(days, monday){
+  const w = days.filter(d => mondayOf(d.ms) === monday);
+  if(!w.length) return '<span class="muted">No data for this week.</span>';
+  const avg = w.reduce((a,d)=>a+d.total,0) / w.length;
+  return `Average per day: <b>${fmtDur(avg)}</b> (${w.length} day${w.length>1?'s':''} with data)`;
+}
+
+function dayRowsHtml(days, monday){
+  let html = '';
+  for(let i=0;i<7;i++){
+    const ms = addDays(monday, i);
+    const d = days.find(x => x.key === dayKeyOf(ms));
+    const range = d && d.nightStarts.length
+      ? `${fmtMinOfDay(median(d.nightStarts))} → ${fmtMinOfDay(median(d.nightEnds))}` : '';
+    html += `<div class="row"><span>${fmtDate(ms)}</span><span>${d ? fmtDur(d.total) : '–'}</span><span class="muted">${range}</span></div>`;
+  }
+  return html;
+}
+
+/* ---------- week selectors ---------- */
+function fillSelect(sel, weeks, defaultMonday){
+  const cur = sel.value;
+  sel.innerHTML = weeks.map(m => {
+    const w = isoWeek(m);
+    return `<option value="${m}">Week ${w.week} (${w.year})</option>`;
+  }).join('');
+  sel.value = (cur && weeks.includes(+cur)) ? cur : String(defaultMonday);
+}
+
+function refreshWeekSelects(){
+  const thisMonday = mondayOf(Date.now());
+  const prevMonday = addDays(thisMonday, -7);
+  const weeks = [...new Set([
+    ...sessions.filter(s => s.end).map(s => mondayOf(s.start)),
+    thisMonday, prevMonday
+  ])].sort((a,b)=>b-a);
+  fillSelect($('week1'), weeks, thisMonday);
+  fillSelect($('week2'), weeks, prevMonday);
+}
+
+/* ---------- combined chart (two weeks) ---------- */
+function renderChart(){
+  const canvas = $('chart');
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.clientWidth || 300, H = 260;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,W,H);
+
+  const L=46, R=8, T=10, B=26, pw=W-L-R, ph=H-T-B;
+  const Y0=12, Y1=36;                       // window: noon → noon next day
+  const y = h => T + (h-Y0)/(Y1-Y0)*ph;
+  const colW = pw/7;
+
+  ctx.font = '11px Verdana';
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = '#e6e9f0';
+  ctx.fillStyle = '#7a8291';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  for(let h=Y0; h<=Y1; h+=3){
+    const yy = Math.round(y(h)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(L,yy); ctx.lineTo(W-R,yy); ctx.stroke();
+    ctx.fillText(`${pad(h%24)}:00`, L-6, yy);
+  }
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].forEach((n,i) => ctx.fillText(n, L+colW*i+colW/2, H-8));
+
+  const mondays = [+$('week1').value, +$('week2').value];
+  mondays.forEach((monday, j) => {
+    const weekEnd = addDays(monday, 7);
+    for(const s of sessions){
+      if(!s.end || s.start < monday || s.start >= weekEnd) continue;
+      const idx = (new Date(s.start).getDay()+6)%7;
+      let hStart = (s.start - midnight(s.start))/HOUR;
+      if(hStart < Y0) hStart += 24;
+      const hEnd = Math.min(hStart + (s.end - s.start)/HOUR, Y1);
+      const x = L + colW*idx + colW*(0.1 + j*0.45);
+      ctx.globalAlpha = j ? 0.5 : 0.9;      // first week solid, second week lighter
+      ctx.fillStyle = s.nap ? '#e05555' : '#3b6fd8';
+      ctx.fillRect(x, y(hStart), colW*0.35, Math.max(2, y(hEnd)-y(hStart)));
+    }
+  });
+  ctx.globalAlpha = 1;
+
+  const w1 = isoWeek(mondays[0]).week, w2 = isoWeek(mondays[1]).week;
+  $('legendWeeks').textContent = `Left: week ${w1} · Right: week ${w2} (lighter)`;
+}
+
+function renderSummaries(){
+  const days = buildDays();
+  [['week1','sum1'],['week2','sum2']].forEach(([selId, outId]) => {
+    const m = +$(selId).value;
+    const w = isoWeek(m);
+    $(outId).innerHTML =
+      `<div class="sumTitle">Week ${w.week} (${w.year})</div>` +
+      `<div class="muted" style="margin-bottom:8px">${weekAvgHtml(days, m)}</div>` +
+      dayRowsHtml(days, m);
+  });
+}
+
+$('week1').onchange = () => { renderChart(); renderSummaries(); };
+$('week2').onchange = () => { renderChart(); renderSummaries(); };
+
+/* ---------- advice (analysis view) ---------- */
+function adviceHtml(days){
+  // 1. longest per weekday
+  const best = Array(7).fill(null);
+  for(const d of days){
+    const wi = (new Date(d.ms).getDay()+6)%7;
+    if(!best[wi] || d.total > best[wi].total) best[wi] = d;
+  }
+  let out = '<h2>Advice</h2><h3>Longest sleep per weekday</h3>';
+  out += NAMES.map((n,i) => best[i]
+    ? `<div class="row"><span>${n}</span><span>${fmtDur(best[i].total)}</span><span class="muted">week ${isoWeek(mondayOf(best[i].ms)).week}</span></div>`
+    : `<div class="row"><span>${n}</span><span class="muted">no data</span></div>`).join('');
+  const top = best.filter(Boolean).sort((a,b)=>b.total-a.total)[0];
+  if(top){
+    const wi = (new Date(top.ms).getDay()+6)%7;
+    out += `<p style="font-size:14px">Longest sleep overall: <b>${NAMES[wi]}</b>, ${fmtDur(top.total)} (week ${isoWeek(mondayOf(top.ms)).week}).</p>`;
+  }
+
+  // 2. best start time (night sessions, 30-minute slots)
+  const bySlot = {};
+  for(const s of sessions){
+    if(!s.end || s.nap) continue;
+    const k = Math.floor(minutesOfDay(s.start)/SLOT)*SLOT;
+    bySlot[k] = bySlot[k] || { sum:0, n:0 };
+    bySlot[k].sum += s.end - s.start;
+    bySlot[k].n++;
+  }
+  const slotRank = Object.entries(bySlot)
+    .map(([k,v]) => ({ k:+k, avg:v.sum/v.n, n:v.n }))
+    .sort((a,b)=>b.avg-a.avg);
+  out += '<h3>Best start time (night sleep)</h3>';
+  if(slotRank.length){
+    out += slotRank.slice(0,3).map(r =>
+      `<div class="row"><span>${fmtSlot(r.k)}</span><span>${fmtDur(r.avg)}</span><span class="muted">${r.n} session${r.n>1?'s':''}</span></div>`).join('');
+    out += `<p style="font-size:14px">Longest night sleep usually starts between <b>${fmtSlot(slotRank[0].k)}</b>.</p>`;
+  } else out += '<p class="muted">Not enough data.</p>';
+
+  // 3. nap length vs night sleep (15-minute buckets, per day)
+  const nb = {};
+  for(const d of days){
+    if(!d.night) continue;
+    const k = d.nap ? Math.floor(d.nap/MIN/15)*15 : -1;   // -1 = no nap
+    nb[k] = nb[k] || { sum:0, n:0 };
+    nb[k].sum += d.night;
+    nb[k].n++;
+  }
+  const napRank = Object.entries(nb)
+    .map(([k,v]) => ({ k:+k, avg:v.sum/v.n, n:v.n }))
+    .sort((a,b)=>b.avg-a.avg);
+  out += '<h3>Nap length vs. night sleep</h3>';
+  if(napRank.length){
+    out += napRank.map(r => {
+      const label = r.k < 0 ? 'No nap' : `${fmtHM(r.k)} – ${fmtHM(r.k+14)}`;
+      return `<div class="row"><span>${label}</span><span>${fmtDur(r.avg)}</span><span class="muted">${r.n} day${r.n>1?'s':''}</span></div>`;
+    }).join('');
+    const b = napRank[0];
+    const bl = b.k < 0 ? 'no nap' : `a nap of ${fmtHM(b.k)} – ${fmtHM(b.k+14)}`;
+    out += `<p style="font-size:14px">Your night sleep averaged most (<b>${fmtDur(b.avg)}</b>) on days with ${bl}. This is a pattern in your data, not proof of cause.</p>`;
+  } else out += '<p class="muted">Not enough data.</p>';
+
+  return out;
+}
+
+function renderAdvice(){
+  $('advice').innerHTML = adviceHtml(buildDays());
+}
+
+/* ---------- navigation & wiring ---------- */
+document.querySelectorAll('nav button').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === btn.dataset.view));
+    if(btn.dataset.view === 'analysisView') renderAdvice();
+    if(btn.dataset.view === 'trackView') renderChart();
+  };
+});
+
+$('startBtn').onclick = startSleep;
+$('stopBtn').onclick = stopSleep;
+$('napToggle').onchange = () => {
+  if(current){ current.nap = $('napToggle').checked; saveCurrent(); }
+};
+
+window.addEventListener('resize', () => {
+  if($('trackView').classList.contains('active')) renderChart();
+  if($('analysisView').classList.contains('active')) renderAdvice();
+});
+
+setInterval(tick, 1000);
+render();
+</script>
+</body>
+</html>
